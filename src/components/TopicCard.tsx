@@ -68,7 +68,7 @@ export function TopicCard({
 
   return (
     <article
-      className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-xs transition duration-200 hover:shadow-md ${
+      className={`flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-sm transition duration-200 hover:shadow-md ${
         isMember
           ? "border-indigo-300 ring-2 ring-indigo-500/15"
           : isFull
