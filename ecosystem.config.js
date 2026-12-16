@@ -22,7 +22,7 @@ module.exports = {
       kill_timeout: 5000,
       env: {
         NODE_ENV: "production",
-        PORT: 3000,
+        PORT: 3333,
       },
       out_file: "./logs/pm2-out.log",
       error_file: "./logs/pm2-error.log",
