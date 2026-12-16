@@ -29,6 +29,7 @@ export interface Topic {
   creatorName: string;
   members: TopicMember[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export interface TopicsApiResponse {

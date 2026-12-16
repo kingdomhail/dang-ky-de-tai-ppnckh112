@@ -12,6 +12,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Pencil,
   Trash2,
   UserPlus,
   Users,
@@ -24,6 +25,7 @@ interface TopicCardProps {
   busyTopicId: string | null;
   onJoin: (topicId: string) => void;
   onLeave: (topicId: string) => void;
+  onRequestEdit: (topic: Topic) => void;
   onRequestDelete: (topic: Topic) => void;
 }
 
@@ -33,6 +35,7 @@ export function TopicCard({
   busyTopicId,
   onJoin,
   onLeave,
+  onRequestEdit,
   onRequestDelete,
 }: TopicCardProps) {
   const [showMembers, setShowMembers] = useState(false);
@@ -249,10 +252,16 @@ export function TopicCard({
           )
         ) : isCreator ? (
           <div className="flex items-center gap-2">
-            <div className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2.5 text-xs font-semibold text-indigo-700 sm:text-sm">
-              <Crown className="h-4 w-4 shrink-0" />
-              <span className="truncate">Bạn là nhóm trưởng</span>
-            </div>
+            <button
+              type="button"
+              onClick={() => onRequestEdit(topic)}
+              disabled={Boolean(busyTopicId)}
+              title="Chỉnh sửa tên và mô tả đề tài"
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2.5 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100 disabled:opacity-60 sm:text-sm"
+            >
+              <Pencil className="h-4 w-4 shrink-0" />
+              <span>Sửa đề tài</span>
+            </button>
             <button
               type="button"
               onClick={() => onRequestDelete(topic)}

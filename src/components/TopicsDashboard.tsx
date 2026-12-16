@@ -21,6 +21,7 @@ import {
 import { Navbar } from "@/components/Navbar";
 import { TopicCard } from "@/components/TopicCard";
 import { CreateTopicModal } from "@/components/CreateTopicModal";
+import { EditTopicModal } from "@/components/EditTopicModal";
 import { DeleteTopicModal } from "@/components/DeleteTopicModal";
 import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import { useToast } from "@/components/ToastProvider";
@@ -44,6 +45,7 @@ export function TopicsDashboard({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [topicToEdit, setTopicToEdit] = useState<Topic | null>(null);
   const [topicToDelete, setTopicToDelete] = useState<Topic | null>(null);
   const [isDeleteAccountModalOpen, setIsDeleteAccountModalOpen] =
     useState(false);
@@ -153,6 +155,12 @@ export function TopicsDashboard({
   const handleTopicCreated = (newTopic: Topic, updatedUser: PublicUser) => {
     setTopics((prev) => [newTopic, ...prev]);
     setUser(updatedUser);
+  };
+
+  const handleTopicUpdated = (updatedTopic: Topic) => {
+    setTopics((prev) =>
+      prev.map((t) => (t.id === updatedTopic.id ? updatedTopic : t))
+    );
   };
 
   const handleJoinTopic = async (topicId: string) => {
@@ -487,6 +495,7 @@ export function TopicsDashboard({
                 busyTopicId={busyTopicId}
                 onJoin={handleJoinTopic}
                 onLeave={handleLeaveTopic}
+                onRequestEdit={(t) => setTopicToEdit(t)}
                 onRequestDelete={(t) => setTopicToDelete(t)}
               />
             ))}
@@ -504,6 +513,12 @@ export function TopicsDashboard({
         totalTopics={topics.length}
         onClose={() => setIsCreateModalOpen(false)}
         onCreated={handleTopicCreated}
+      />
+
+      <EditTopicModal
+        topic={topicToEdit}
+        onClose={() => setTopicToEdit(null)}
+        onUpdated={handleTopicUpdated}
       />
 
       <DeleteTopicModal
