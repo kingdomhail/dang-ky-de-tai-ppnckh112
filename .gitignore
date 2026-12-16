@@ -28,3 +28,6 @@ next-env.d.ts
 
 # local json data (runtime generated)
 /data/*.tmp
+
+# pm2 logs
+/logs/
