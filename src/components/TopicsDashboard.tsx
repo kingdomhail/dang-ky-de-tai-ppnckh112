@@ -1,0 +1,455 @@
+"use client";
+
+import React, { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  FolderKanban,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Users,
+} from "lucide-react";
+import {
+  MAX_MEMBERS_PER_TOPIC,
+  MAX_TOPICS,
+  type PublicUser,
+  type Topic,
+} from "@/types";
+import { Navbar } from "@/components/Navbar";
+import { TopicCard } from "@/components/TopicCard";
+import { CreateTopicModal } from "@/components/CreateTopicModal";
+import { useToast } from "@/components/ToastProvider";
+
+interface TopicsDashboardProps {
+  initialUser: PublicUser | null;
+  initialTopics: Topic[];
+}
+
+type FilterMode = "all" | "open" | "full" | "mine";
+
+export function TopicsDashboard({
+  initialUser,
+  initialTopics,
+}: TopicsDashboardProps) {
+  const router = useRouter();
+  const { showToast } = useToast();
+
+  const [user, setUser] = useState<PublicUser | null>(initialUser);
+  const [topics, setTopics] = useState<Topic[]>(initialTopics);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<FilterMode>("all");
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [busyTopicId, setBusyTopicId] = useState<string | null>(null);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const isSystemFull = topics.length >= MAX_TOPICS;
+
+  const stats = useMemo(() => {
+    const totalMembers = topics.reduce((sum, t) => sum + t.members.length, 0);
+    const openTopics = topics.filter(
+      (t) => t.members.length < MAX_MEMBERS_PER_TOPIC
+    ).length;
+    const myTopic = user?.joinedTopicId
+      ? topics.find((t) => t.id === user.joinedTopicId) ?? null
+      : null;
+
+    return { totalMembers, openTopics, myTopic };
+  }, [topics, user]);
+
+  const filteredTopics = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return topics.filter((topic) => {
+      if (filterMode === "open" && topic.members.length >= MAX_MEMBERS_PER_TOPIC) {
+        return false;
+      }
+      if (filterMode === "full" && topic.members.length < MAX_MEMBERS_PER_TOPIC) {
+        return false;
+      }
+      if (
+        filterMode === "mine" &&
+        (!user || !topic.members.some((m) => m.mssv === user.mssv))
+      ) {
+        return false;
+      }
+
+      if (!q) return true;
+      return (
+        topic.title.toLowerCase().includes(q) ||
+        topic.description.toLowerCase().includes(q) ||
+        topic.creatorName.toLowerCase().includes(q) ||
+        topic.creatorMssv.toLowerCase().includes(q) ||
+        topic.members.some(
+          (m) =>
+            m.name.toLowerCase().includes(q) || m.mssv.toLowerCase().includes(q)
+        )
+      );
+    });
+  }, [topics, searchQuery, filterMode, user]);
+
+  const refreshData = async (silent = false) => {
+    setIsRefreshing(true);
+    try {
+      const [topicsRes, meRes] = await Promise.all([
+        fetch("/api/topics", { cache: "no-store" }),
+        fetch("/api/auth/me", { cache: "no-store" }),
+      ]);
+
+      if (topicsRes.ok) {
+        const topicsData = await topicsRes.json();
+        setTopics(topicsData.topics ?? []);
+      }
+      if (meRes.ok) {
+        const meData = await meRes.json();
+        setUser(meData.user ?? null);
+      }
+      if (!silent) {
+        showToast("Đã cập nhật danh sách đề tài mới nhất.", "info");
+      }
+    } catch {
+      if (!silent) {
+        showToast("Không thể làm mới dữ liệu.", "error");
+      }
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
+  const handleOpenCreateModal = () => {
+    if (isSystemFull) {
+      showToast(`Hệ thống đã đủ ${MAX_TOPICS} đề tài.`, "warning");
+      return;
+    }
+    if (!user) {
+      showToast("Vui lòng đăng nhập để tạo đề tài mới.", "info");
+      router.push("/login");
+      return;
+    }
+    if (user.createdTopicId) {
+      showToast("Bạn đã tạo 1 đề tài rồi.", "warning");
+      return;
+    }
+    if (user.joinedTopicId) {
+      showToast(
+        "Bạn đang tham gia 1 đề tài khác. Hãy rời đề tài hiện tại trước khi tạo đề tài mới.",
+        "warning"
+      );
+      return;
+    }
+    setIsCreateModalOpen(true);
+  };
+
+  const handleTopicCreated = (newTopic: Topic, updatedUser: PublicUser) => {
+    setTopics((prev) => [newTopic, ...prev]);
+    setUser(updatedUser);
+  };
+
+  const handleJoinTopic = async (topicId: string) => {
+    if (!user) {
+      router.push("/login");
+      return;
+    }
+
+    setBusyTopicId(topicId);
+    try {
+      const res = await fetch(`/api/topics/${topicId}/join`, {
+        method: "POST",
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showToast(data.error || "Không thể tham gia đề tài.", "error");
+        await refreshData(true);
+        return;
+      }
+
+      setTopics((prev) =>
+        prev.map((t) => (t.id === topicId ? data.topic : t))
+      );
+      setUser(data.user);
+      showToast(data.message || "Tham gia đề tài thành công!", "success");
+    } catch {
+      showToast("Lỗi kết nối máy chủ. Vui lòng thử lại.", "error");
+    } finally {
+      setBusyTopicId(null);
+    }
+  };
+
+  const handleLeaveTopic = async (topicId: string) => {
+    setBusyTopicId(topicId);
+    try {
+      const res = await fetch(`/api/topics/${topicId}/leave`, {
+        method: "POST",
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showToast(data.error || "Không thể rời đề tài.", "error");
+        await refreshData(true);
+        return;
+      }
+
+      setTopics((prev) =>
+        prev.map((t) => (t.id === topicId ? data.topic : t))
+      );
+      setUser(data.user);
+      showToast(data.message || "Đã rời khỏi đề tài.", "info");
+    } catch {
+      showToast("Lỗi kết nối máy chủ. Vui lòng thử lại.", "error");
+    } finally {
+      setBusyTopicId(null);
+    }
+  };
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await fetch("/api/auth/logout", { method: "POST" });
+      setUser(null);
+      if (filterMode === "mine") setFilterMode("all");
+      showToast("Đã đăng xuất tài khoản.", "info");
+      router.refresh();
+    } catch {
+      showToast("Không thể đăng xuất lúc này.", "error");
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col">
+      <Navbar
+        user={user}
+        totalTopics={topics.length}
+        onOpenCreateModal={handleOpenCreateModal}
+        onLogout={handleLogout}
+        isLoggingOut={isLoggingOut}
+      />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
+        {/* System Full Limit Banner */}
+        {isSystemFull && (
+          <div className="mb-6 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-rose-900 shadow-xs">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
+            <div>
+              <p className="text-sm font-bold">
+                Hệ thống đã đạt giới hạn tối đa {MAX_TOPICS}/{MAX_TOPICS} đề tài
+              </p>
+              <p className="mt-0.5 text-xs text-rose-700 sm:text-sm">
+                Chức năng tạo đề tài mới đã tạm khóa. Sinh viên chưa có nhóm vui
+                lòng chọn tham gia vào các đề tài còn chỗ bên dưới.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* Stats Row */}
+        <section className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Tổng đề tài
+              </p>
+              <FolderKanban className="h-4 w-4 text-indigo-600" />
+            </div>
+            <p className="mt-2 text-2xl font-bold text-slate-900">
+              {topics.length}
+              <span className="text-base font-medium text-slate-400">
+                /{MAX_TOPICS}
+              </span>
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {isSystemFull
+                ? "Đã đạt số lượng tối đa"
+                : `Còn có thể tạo thêm ${MAX_TOPICS - topics.length} đề tài`}
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Sinh viên đã đăng ký
+              </p>
+              <Users className="h-4 w-4 text-emerald-600" />
+            </div>
+            <p className="mt-2 text-2xl font-bold text-slate-900">
+              {stats.totalMembers}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Tối đa {MAX_MEMBERS_PER_TOPIC} sinh viên mỗi đề tài
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Đề tài còn chỗ
+              </p>
+              <Sparkles className="h-4 w-4 text-amber-500" />
+            </div>
+            <p className="mt-2 text-2xl font-bold text-slate-900">
+              {stats.openTopics}
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              {topics.length - stats.openTopics} đề tài đã đủ thành viên
+            </p>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Trạng thái của bạn
+              </p>
+              <CheckCircle2
+                className={`h-4 w-4 ${
+                  stats.myTopic ? "text-emerald-600" : "text-slate-400"
+                }`}
+              />
+            </div>
+            {!user ? (
+              <>
+                <p className="mt-2 text-base font-bold text-slate-700">
+                  Chưa đăng nhập
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Đăng nhập bằng MSSV để tạo hoặc chọn đề tài
+                </p>
+              </>
+            ) : stats.myTopic ? (
+              <>
+                <p className="mt-2 truncate text-base font-bold text-indigo-700">
+                  {stats.myTopic.title}
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {user.createdTopicId === stats.myTopic.id
+                    ? "Vai trò: Nhóm trưởng (người tạo)"
+                    : "Vai trò: Thành viên nhóm"}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-base font-bold text-amber-600">
+                  Chưa chọn đề tài
+                </p>
+                <p className="mt-1 text-xs text-slate-500">
+                  Hãy tạo mới hoặc tham gia một đề tài còn chỗ
+                </p>
+              </>
+            )}
+          </div>
+        </section>
+
+        {/* Search & Filters */}
+        <section className="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs md:flex-row md:items-center md:justify-between">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Tìm theo tên đề tài, mô tả, MSSV hoặc tên thành viên..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:bg-white focus:ring-2 focus:ring-indigo-500/20"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: "all", label: `Tất cả (${topics.length})` },
+                { id: "open", label: `Còn chỗ (${stats.openTopics})` },
+                {
+                  id: "full",
+                  label: `Đã đầy (${topics.length - stats.openTopics})`,
+                },
+                ...(user ? [{ id: "mine", label: "Đề tài của tôi" }] : []),
+              ] as { id: FilterMode; label: string }[]
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setFilterMode(tab.id)}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition sm:text-sm ${
+                  filterMode === tab.id
+                    ? "bg-indigo-600 text-white shadow-xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+
+            <button
+              type="button"
+              onClick={() => refreshData(false)}
+              disabled={isRefreshing}
+              title="Làm mới danh sách đề tài"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 sm:text-sm"
+            >
+              <RefreshCw
+                className={`h-4 w-4 ${isRefreshing ? "animate-spin" : ""}`}
+              />
+              <span className="hidden sm:inline">Làm mới</span>
+            </button>
+          </div>
+        </section>
+
+        {/* Topics Grid */}
+        {filteredTopics.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-16 text-center">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
+              <FolderKanban className="h-7 w-7" />
+            </div>
+            <h2 className="mt-4 text-lg font-bold text-slate-900">
+              {topics.length === 0
+                ? "Chưa có đề tài nào được tạo"
+                : "Không tìm thấy đề tài phù hợp"}
+            </h2>
+            <p className="mt-1.5 max-w-md text-sm text-slate-500">
+              {topics.length === 0
+                ? "Hãy là người đầu tiên đề xuất đề tài nhóm để các bạn sinh viên khác cùng đăng ký tham gia!"
+                : "Thử thay đổi từ khóa tìm kiếm hoặc chuyển bộ lọc sang 'Tất cả'."}
+            </p>
+            {topics.length === 0 && !isSystemFull && (
+              <button
+                type="button"
+                onClick={handleOpenCreateModal}
+                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm shadow-indigo-600/20 transition hover:bg-indigo-700"
+              >
+                <Plus className="h-4 w-4" />
+                Tạo đề tài đầu tiên
+              </button>
+            )}
+          </div>
+        ) : (
+          <section className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {filteredTopics.map((topic) => (
+              <TopicCard
+                key={topic.id}
+                topic={topic}
+                user={user}
+                busyTopicId={busyTopicId}
+                onJoin={handleJoinTopic}
+                onLeave={handleLeaveTopic}
+              />
+            ))}
+          </section>
+        )}
+      </main>
+
+      <footer className="mt-12 border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
+        Hệ thống Đăng Ký Đề Tài Nhóm · Giới hạn tối đa {MAX_TOPICS} đề tài · Tối
+        đa {MAX_MEMBERS_PER_TOPIC} sinh viên/nhóm
+      </footer>
+
+      <CreateTopicModal
+        isOpen={isCreateModalOpen}
+        totalTopics={topics.length}
+        onClose={() => setIsCreateModalOpen(false)}
+        onCreated={handleTopicCreated}
+      />
+    </div>
+  );
+}
