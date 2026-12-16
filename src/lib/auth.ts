@@ -79,8 +79,8 @@ export function toPublicUser(user: UserRecord): PublicUser {
   return {
     mssv: user.mssv,
     name: user.name,
-    createdTopicId: user.createdTopicId,
-    joinedTopicId: user.joinedTopicId,
+    createdTopicsByClass: user.createdTopicsByClass ?? {},
+    joinedTopicsByClass: user.joinedTopicsByClass ?? {},
   };
 }
 

@@ -84,11 +84,12 @@ export async function PATCH(
       const duplicateTitle = topics.some(
         (t) =>
           t.id !== id &&
+          t.classId === topic.classId &&
           t.title.trim().toLowerCase() === title.toLowerCase()
       );
       if (duplicateTitle) {
         return {
-          error: "Tên đề tài này đã tồn tại. Vui lòng chọn tên khác.",
+          error: "Tên đề tài này đã tồn tại trong lớp. Vui lòng chọn tên khác.",
           status: 409 as const,
         };
       }
@@ -176,17 +177,28 @@ export async function DELETE(
 
       const nextTopics = topics.filter((t) => t.id !== id);
       const nextUsers = users.map((u) => {
-        const isCreator = u.createdTopicId === id || u.mssv === topic.creatorMssv;
-        const isInTopic = u.joinedTopicId === id || memberMssvSet.has(u.mssv);
+        const hasCreatedThis = u.createdTopicsByClass[topic.classId] === id;
+        const hasJoinedThis =
+          u.joinedTopicsByClass[topic.classId] === id ||
+          memberMssvSet.has(u.mssv);
 
-        if (!isCreator && !isInTopic) {
+        if (!hasCreatedThis && !hasJoinedThis) {
           return u;
+        }
+
+        const nextCreated = { ...u.createdTopicsByClass };
+        const nextJoined = { ...u.joinedTopicsByClass };
+        if (nextCreated[topic.classId] === id) {
+          delete nextCreated[topic.classId];
+        }
+        if (nextJoined[topic.classId] === id) {
+          delete nextJoined[topic.classId];
         }
 
         return {
           ...u,
-          createdTopicId: u.createdTopicId === id ? null : u.createdTopicId,
-          joinedTopicId: u.joinedTopicId === id ? null : u.joinedTopicId,
+          createdTopicsByClass: nextCreated,
+          joinedTopicsByClass: nextJoined,
         };
       });
 

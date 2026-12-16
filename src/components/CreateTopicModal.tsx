@@ -2,11 +2,12 @@
 
 import React, { useEffect, useState } from "react";
 import { AlertCircle, Loader2, PlusCircle, X } from "lucide-react";
-import { MAX_MEMBERS_PER_TOPIC, MAX_TOPICS, type PublicUser, type Topic } from "@/types";
+import type { Classroom, PublicUser, Topic } from "@/types";
 import { useToast } from "@/components/ToastProvider";
 
 interface CreateTopicModalProps {
   isOpen: boolean;
+  classroom: Classroom;
   totalTopics: number;
   onClose: () => void;
   onCreated: (topic: Topic, updatedUser: PublicUser) => void;
@@ -14,6 +15,7 @@ interface CreateTopicModalProps {
 
 export function CreateTopicModal({
   isOpen,
+  classroom,
   totalTopics,
   onClose,
   onCreated,
@@ -53,6 +55,7 @@ export function CreateTopicModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          classId: classroom.id,
           title: trimmedTitle,
           description: description.trim(),
         }),
@@ -99,7 +102,8 @@ export function CreateTopicModal({
                 Tạo đề tài mới
               </h2>
               <p className="text-xs text-slate-500">
-                Hiện tại hệ thống có {totalTopics}/{MAX_TOPICS} đề tài
+                Lớp {classroom.code} · {totalTopics}/{classroom.maxTopics} đề
+                tài
               </p>
             </div>
           </div>
@@ -165,18 +169,22 @@ export function CreateTopicModal({
               maxLength={1000}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Mô tả mục tiêu, phạm vi nghiên cứu hoặc yêu cầu kỹ năng của nhóm..."
+              placeholder="Mô tả mục tiêu, phạm vi nghiên cứu, link nhóm Zalo hoặc yêu cầu kỹ năng..."
               className="w-full resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20"
             />
           </div>
 
           <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-xs leading-relaxed text-indigo-900">
-            <p className="font-semibold">Lưu ý ràng buộc:</p>
+            <p className="font-semibold">Lưu ý ràng buộc trong lớp:</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 text-indigo-800">
-              <li>Mỗi sinh viên chỉ được tạo tối đa 1 đề tài.</li>
               <li>
-                Bạn sẽ tự động trở thành thành viên đầu tiên (nhóm trưởng, 1/
-                {MAX_MEMBERS_PER_TOPIC} người) và không thể rời đề tài mình tạo.
+                Mỗi tài khoản chỉ được tạo và đăng ký tối đa 1 đề tài trong mỗi
+                lớp học.
+              </li>
+              <li>
+                Bạn sẽ tự động trở thành nhóm trưởng (1/
+                {classroom.maxMembersPerTopic} thành viên) và có quyền sửa/xóa
+                đề tài của mình.
               </li>
             </ul>
           </div>

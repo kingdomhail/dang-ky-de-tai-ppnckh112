@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  readClasses,
   readTopics,
   readUsers,
   withDbLock,
@@ -7,7 +8,7 @@ import {
   writeUsers,
 } from "@/lib/db";
 import { getSessionMssv, toPublicUser } from "@/lib/auth";
-import { MAX_MEMBERS_PER_TOPIC } from "@/types";
+import { DEFAULT_MAX_MEMBERS_PER_TOPIC } from "@/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +35,11 @@ export async function POST(
     }
 
     const result = await withDbLock(async () => {
-      const [users, topics] = await Promise.all([readUsers(), readTopics()]);
+      const [users, classes, topics] = await Promise.all([
+        readUsers(),
+        readClasses(),
+        readTopics(),
+      ]);
 
       const userIndex = users.findIndex((u) => u.mssv === mssv);
       if (userIndex === -1) {
@@ -51,6 +56,9 @@ export async function POST(
 
       const user = users[userIndex];
       const topic = topics[topicIndex];
+      const classroom = classes.find((c) => c.id === topic.classId);
+      const maxMembers =
+        classroom?.maxMembersPerTopic ?? DEFAULT_MAX_MEMBERS_PER_TOPIC;
 
       if (topic.members.some((m) => m.mssv === user.mssv)) {
         return {
@@ -59,19 +67,19 @@ export async function POST(
         };
       }
 
-      // Ràng buộc: Một sinh viên tại một thời điểm chỉ được tham gia 1 đề tài duy nhất
-      if (user.joinedTopicId !== null) {
+      // Ràng buộc: Mỗi tài khoản chỉ đăng ký 1 đề tài trong 1 lớp
+      if (user.joinedTopicsByClass[topic.classId]) {
         return {
           error:
-            "Bạn đã tham gia một đề tài khác. Hãy rời đề tài hiện tại trước khi chọn đề tài mới.",
+            "Bạn đã tham gia một đề tài khác trong lớp này. Hãy rời đề tài hiện tại trước khi chọn đề tài mới.",
           status: 400 as const,
         };
       }
 
-      // Ràng buộc: Mỗi đề tài tối đa 12 thành viên (tính cả người tạo)
-      if (topic.members.length >= MAX_MEMBERS_PER_TOPIC) {
+      // Ràng buộc: Mỗi đề tài tối đa maxMembers (mặc định 12) thành viên
+      if (topic.members.length >= maxMembers) {
         return {
-          error: `Đề tài đã đủ ${MAX_MEMBERS_PER_TOPIC} người.`,
+          error: `Đề tài đã đủ ${maxMembers} người.`,
           status: 400 as const,
         };
       }
@@ -82,7 +90,10 @@ export async function POST(
       };
       const updatedUser = {
         ...user,
-        joinedTopicId: topic.id,
+        joinedTopicsByClass: {
+          ...user.joinedTopicsByClass,
+          [topic.classId]: topic.id,
+        },
       };
 
       const nextTopics = [...topics];

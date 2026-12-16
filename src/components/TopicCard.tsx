@@ -17,10 +17,11 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { MAX_MEMBERS_PER_TOPIC, type PublicUser, type Topic } from "@/types";
+import type { PublicUser, Topic } from "@/types";
 
 interface TopicCardProps {
   topic: Topic;
+  maxMembers: number;
   user: PublicUser | null;
   busyTopicId: string | null;
   onJoin: (topicId: string) => void;
@@ -31,6 +32,7 @@ interface TopicCardProps {
 
 export function TopicCard({
   topic,
+  maxMembers,
   user,
   busyTopicId,
   onJoin,
@@ -41,19 +43,23 @@ export function TopicCard({
   const [showMembers, setShowMembers] = useState(false);
 
   const memberCount = topic.members.length;
-  const remainingSlots = Math.max(0, MAX_MEMBERS_PER_TOPIC - memberCount);
-  const isFull = memberCount >= MAX_MEMBERS_PER_TOPIC;
+  const remainingSlots = Math.max(0, maxMembers - memberCount);
+  const isFull = memberCount >= maxMembers;
   const progressPercent = Math.min(
     100,
-    Math.round((memberCount / MAX_MEMBERS_PER_TOPIC) * 100)
+    Math.round((memberCount / maxMembers) * 100)
   );
 
   const isCreator = Boolean(user && topic.creatorMssv === user.mssv);
   const isMember = Boolean(
     user && topic.members.some((m) => m.mssv === user.mssv)
   );
+  const joinedTopicIdInThisClass =
+    user?.joinedTopicsByClass?.[topic.classId] ?? null;
   const hasJoinedAnotherTopic = Boolean(
-    user && user.joinedTopicId !== null && user.joinedTopicId !== topic.id
+    user &&
+      joinedTopicIdInThisClass !== null &&
+      joinedTopicIdInThisClass !== topic.id
   );
   const isBusy = busyTopicId === topic.id;
 
@@ -118,7 +124,7 @@ export function TopicCard({
           {topic.title}
         </h3>
         {topic.description ? (
-          <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-slate-600">
+          <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-slate-600">
             {topic.description}
           </p>
         ) : (
@@ -143,7 +149,7 @@ export function TopicCard({
           <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
             <span className="inline-flex items-center gap-1.5 text-slate-700">
               <Users className="h-3.5 w-3.5 text-slate-500" />
-              {memberCount}/{MAX_MEMBERS_PER_TOPIC} thành viên
+              {memberCount}/{maxMembers} thành viên
             </span>
             <span
               className={
@@ -239,7 +245,7 @@ export function TopicCard({
               className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-400"
             >
               <Lock className="h-4 w-4" />
-              Đã đầy ({MAX_MEMBERS_PER_TOPIC}/{MAX_MEMBERS_PER_TOPIC})
+              Đã đầy ({maxMembers}/{maxMembers})
             </button>
           ) : (
             <Link
@@ -298,17 +304,17 @@ export function TopicCard({
             className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-400"
           >
             <Lock className="h-4 w-4" />
-            Đã đầy ({MAX_MEMBERS_PER_TOPIC}/{MAX_MEMBERS_PER_TOPIC})
+            Đã đầy ({maxMembers}/{maxMembers})
           </button>
         ) : hasJoinedAnotherTopic ? (
           <button
             type="button"
             disabled
-            title="Bạn chỉ có thể tham gia 1 đề tài tại một thời điểm. Hãy rời đề tài hiện tại trước."
+            title="Mỗi sinh viên chỉ được tham gia 1 đề tài trong mỗi lớp. Hãy rời đề tài hiện tại trước."
             className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-100 px-4 py-2.5 text-sm font-semibold text-slate-400"
           >
             <Lock className="h-4 w-4" />
-            Bạn đang thuộc đề tài khác
+            Đã chọn đề tài khác trong lớp
           </button>
         ) : (
           <button

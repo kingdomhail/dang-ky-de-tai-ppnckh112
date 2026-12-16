@@ -53,15 +53,20 @@ export async function DELETE(request: Request) {
         };
       }
 
-      // Tìm các đề tài do user này tạo (nếu có) để xóa đồng thời và giải phóng thành viên
-      const ownedTopicIds = new Set(
-        topics.filter((t) => t.creatorMssv === mssv).map((t) => t.id)
-      );
-      if (user.createdTopicId) {
-        ownedTopicIds.add(user.createdTopicId);
+      // Tìm tất cả đề tài mà user này là nhóm trưởng (ở bất kỳ lớp nào)
+      const ownedTopics = topics.filter((t) => t.creatorMssv === mssv);
+      const ownedTopicIds = new Set(ownedTopics.map((t) => t.id));
+      for (const topicId of Object.values(user.createdTopicsByClass)) {
+        ownedTopicIds.add(topicId);
       }
 
-      // Xóa đề tài do user tạo, và loại bỏ user khỏi danh sách members của các đề tài còn lại
+      // Map topicId -> classId cho các đề tài bị xóa để giải phóng thành viên đúng lớp
+      const deletedTopicClassPairs = ownedTopics.map((t) => ({
+        topicId: t.id,
+        classId: t.classId,
+      }));
+
+      // Xóa đề tài do user tạo, và rút user khỏi các đề tài còn lại
       const nextTopics = topics
         .filter((t) => !ownedTopicIds.has(t.id))
         .map((t) => {
@@ -74,14 +79,29 @@ export async function DELETE(request: Request) {
           };
         });
 
-      // Xóa tài khoản khỏi users và giải phóng joinedTopicId của các sinh viên thuộc đề tài vừa bị xóa
+      // Xóa user và giải phóng joinedTopicsByClass cho các thành viên thuộc đề tài vừa bị xóa
       const nextUsers = users
         .filter((u) => u.mssv !== mssv)
         .map((u) => {
-          if (u.joinedTopicId && ownedTopicIds.has(u.joinedTopicId)) {
-            return { ...u, joinedTopicId: null };
+          let changed = false;
+          const nextJoined = { ...u.joinedTopicsByClass };
+
+          for (const { topicId, classId } of deletedTopicClassPairs) {
+            if (nextJoined[classId] === topicId) {
+              delete nextJoined[classId];
+              changed = true;
+            }
           }
-          return u;
+
+          // Fallback cleanup in case any key points to an ownedTopicId
+          for (const [cId, tId] of Object.entries(nextJoined)) {
+            if (ownedTopicIds.has(tId)) {
+              delete nextJoined[cId];
+              changed = true;
+            }
+          }
+
+          return changed ? { ...u, joinedTopicsByClass: nextJoined } : u;
         });
 
       await writeTopics(nextTopics);

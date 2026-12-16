@@ -10,14 +10,12 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import type { PublicUser, Topic } from "@/types";
+import type { PublicUser } from "@/types";
 import { useToast } from "@/components/ToastProvider";
 
 interface DeleteAccountModalProps {
   isOpen: boolean;
   user: PublicUser | null;
-  createdTopic: Topic | null;
-  joinedTopic: Topic | null;
   onClose: () => void;
   onDeleted: (deletedMssv: string, deletedTopicIds: string[]) => void;
 }
@@ -25,8 +23,6 @@ interface DeleteAccountModalProps {
 export function DeleteAccountModal({
   isOpen,
   user,
-  createdTopic,
-  joinedTopic,
   onClose,
   onDeleted,
 }: DeleteAccountModalProps) {
@@ -53,6 +49,10 @@ export function DeleteAccountModal({
   }, [isOpen, isDeleting, onClose]);
 
   if (!isOpen || !user) return null;
+
+  const createdCount = Object.keys(user.createdTopicsByClass ?? {}).length;
+  const joinedCount = Object.keys(user.joinedTopicsByClass ?? {}).length;
+  const memberOnlyCount = Math.max(0, joinedCount - createdCount);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -138,20 +138,21 @@ export function DeleteAccountModal({
               <p className="font-semibold">
                 Tài khoản sẽ bị xóa vĩnh viễn và không thể khôi phục.
               </p>
-              {createdTopic ? (
+              {createdCount > 0 && (
                 <p className="text-rose-800">
-                  Bạn đang là nhóm trưởng của đề tài{" "}
-                  <strong>&ldquo;{createdTopic.title}&rdquo;</strong> (
-                  {createdTopic.members.length} thành viên). Khi xóa tài khoản,
-                  đề tài này cũng sẽ bị <strong>xóa đồng thời</strong> và các
-                  thành viên khác sẽ được rời nhóm tự động.
+                  Bạn đang là nhóm trưởng của{" "}
+                  <strong>{createdCount} đề tài</strong>. Khi xóa tài khoản, các
+                  đề tài này sẽ bị <strong>xóa đồng thời</strong> và các thành
+                  viên khác sẽ tự động được rời nhóm.
                 </p>
-              ) : joinedTopic ? (
+              )}
+              {memberOnlyCount > 0 && (
                 <p className="text-rose-800">
-                  Bạn sẽ được tự động rút khỏi danh sách thành viên của đề tài{" "}
-                  <strong>&ldquo;{joinedTopic.title}&rdquo;</strong>.
+                  Bạn sẽ được tự động rút khỏi{" "}
+                  <strong>{memberOnlyCount} đề tài</strong> khác đang tham gia.
                 </p>
-              ) : (
+              )}
+              {createdCount === 0 && memberOnlyCount === 0 && (
                 <p className="text-rose-800">
                   Mọi dữ liệu tài khoản liên quan đến MSSV{" "}
                   <strong>{user.mssv}</strong> sẽ bị xóa khỏi hệ thống.

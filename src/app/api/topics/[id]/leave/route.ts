@@ -52,7 +52,10 @@ export async function POST(
       const topic = topics[topicIndex];
 
       // Người tạo đề tài không được rời đề tài của mình
-      if (topic.creatorMssv === user.mssv || user.createdTopicId === topic.id) {
+      if (
+        topic.creatorMssv === user.mssv ||
+        user.createdTopicsByClass[topic.classId] === topic.id
+      ) {
         return {
           error: "Người tạo đề tài (nhóm trưởng) không thể rời khỏi đề tài của mình.",
           status: 400 as const,
@@ -60,7 +63,7 @@ export async function POST(
       }
 
       const isMember = topic.members.some((m) => m.mssv === user.mssv);
-      if (!isMember && user.joinedTopicId !== topic.id) {
+      if (!isMember && user.joinedTopicsByClass[topic.classId] !== topic.id) {
         return {
           error: "Bạn không phải là thành viên của đề tài này.",
           status: 400 as const,
@@ -71,9 +74,13 @@ export async function POST(
         ...topic,
         members: topic.members.filter((m) => m.mssv !== user.mssv),
       };
+      const nextJoined = { ...user.joinedTopicsByClass };
+      if (nextJoined[topic.classId] === topic.id) {
+        delete nextJoined[topic.classId];
+      }
       const updatedUser = {
         ...user,
-        joinedTopicId: user.joinedTopicId === topic.id ? null : user.joinedTopicId,
+        joinedTopicsByClass: nextJoined,
       };
 
       const nextTopics = [...topics];

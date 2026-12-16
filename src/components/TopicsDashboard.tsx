@@ -1,23 +1,23 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
+  ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   FolderKanban,
+  GraduationCap,
   Plus,
   RefreshCw,
   Search,
   Sparkles,
   Users,
 } from "lucide-react";
-import {
-  MAX_MEMBERS_PER_TOPIC,
-  MAX_TOPICS,
-  type PublicUser,
-  type Topic,
-} from "@/types";
+import type { Classroom, PublicUser, Topic } from "@/types";
 import { Navbar } from "@/components/Navbar";
 import { TopicCard } from "@/components/TopicCard";
 import { CreateTopicModal } from "@/components/CreateTopicModal";
@@ -27,6 +27,7 @@ import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import { useToast } from "@/components/ToastProvider";
 
 interface TopicsDashboardProps {
+  classroom: Classroom;
   initialUser: PublicUser | null;
   initialTopics: Topic[];
 }
@@ -34,6 +35,7 @@ interface TopicsDashboardProps {
 type FilterMode = "all" | "open" | "full" | "mine";
 
 export function TopicsDashboard({
+  classroom,
   initialUser,
   initialTopics,
 }: TopicsDashboardProps) {
@@ -52,31 +54,45 @@ export function TopicsDashboard({
   const [busyTopicId, setBusyTopicId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
-  const isSystemFull = topics.length >= MAX_TOPICS;
+  const isClassFull = topics.length >= classroom.maxTopics;
 
   const stats = useMemo(() => {
     const totalMembers = topics.reduce((sum, t) => sum + t.members.length, 0);
     const openTopics = topics.filter(
-      (t) => t.members.length < MAX_MEMBERS_PER_TOPIC
+      (t) => t.members.length < classroom.maxMembersPerTopic
     ).length;
-    const myTopic = user?.joinedTopicId
-      ? topics.find((t) => t.id === user.joinedTopicId) ?? null
-      : null;
-    const myCreatedTopic = user?.createdTopicId
-      ? topics.find((t) => t.id === user.createdTopicId) ?? null
+
+    const myTopicIdInClass = user?.joinedTopicsByClass?.[classroom.id] ?? null;
+    const myCreatedTopicIdInClass =
+      user?.createdTopicsByClass?.[classroom.id] ?? null;
+
+    const myTopic = myTopicIdInClass
+      ? topics.find((t) => t.id === myTopicIdInClass) ?? null
       : null;
 
-    return { totalMembers, openTopics, myTopic, myCreatedTopic };
-  }, [topics, user]);
+    return {
+      totalMembers,
+      openTopics,
+      myTopic,
+      myCreatedTopicIdInClass,
+    };
+  }, [topics, user, classroom.id, classroom.maxMembersPerTopic]);
 
   const filteredTopics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return topics.filter((topic) => {
-      if (filterMode === "open" && topic.members.length >= MAX_MEMBERS_PER_TOPIC) {
+      if (
+        filterMode === "open" &&
+        topic.members.length >= classroom.maxMembersPerTopic
+      ) {
         return false;
       }
-      if (filterMode === "full" && topic.members.length < MAX_MEMBERS_PER_TOPIC) {
+      if (
+        filterMode === "full" &&
+        topic.members.length < classroom.maxMembersPerTopic
+      ) {
         return false;
       }
       if (
@@ -98,13 +114,26 @@ export function TopicsDashboard({
         )
       );
     });
-  }, [topics, searchQuery, filterMode, user]);
+  }, [topics, searchQuery, filterMode, user, classroom.maxMembersPerTopic]);
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(classroom.code);
+      setCopiedCode(true);
+      showToast(`Đã sao chép mã lớp: ${classroom.code}`, "info");
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      showToast("Không thể sao chép mã lớp.", "error");
+    }
+  };
 
   const refreshData = async (silent = false) => {
     setIsRefreshing(true);
     try {
       const [topicsRes, meRes] = await Promise.all([
-        fetch("/api/topics", { cache: "no-store" }),
+        fetch(`/api/topics?classId=${encodeURIComponent(classroom.id)}`, {
+          cache: "no-store",
+        }),
         fetch("/api/auth/me", { cache: "no-store" }),
       ]);
 
@@ -129,8 +158,8 @@ export function TopicsDashboard({
   };
 
   const handleOpenCreateModal = () => {
-    if (isSystemFull) {
-      showToast(`Hệ thống đã đủ ${MAX_TOPICS} đề tài.`, "warning");
+    if (isClassFull) {
+      showToast(`Lớp học đã đủ ${classroom.maxTopics} đề tài.`, "warning");
       return;
     }
     if (!user) {
@@ -138,13 +167,13 @@ export function TopicsDashboard({
       router.push("/login");
       return;
     }
-    if (user.createdTopicId) {
-      showToast("Bạn đã tạo 1 đề tài rồi.", "warning");
+    if (user.createdTopicsByClass?.[classroom.id]) {
+      showToast("Bạn đã tạo 1 đề tài trong lớp này rồi.", "warning");
       return;
     }
-    if (user.joinedTopicId) {
+    if (user.joinedTopicsByClass?.[classroom.id]) {
       showToast(
-        "Bạn đang tham gia 1 đề tài khác. Hãy rời đề tài hiện tại trước khi tạo đề tài mới.",
+        "Bạn đang tham gia 1 đề tài khác trong lớp này. Hãy rời đề tài hiện tại trước khi tạo đề tài mới.",
         "warning"
       );
       return;
@@ -284,25 +313,82 @@ export function TopicsDashboard({
     <div className="flex min-h-screen flex-col">
       <Navbar
         user={user}
+        mode="class"
+        classroom={classroom}
         totalTopics={topics.length}
-        onOpenCreateModal={handleOpenCreateModal}
+        onOpenCreateTopicModal={handleOpenCreateModal}
         onOpenDeleteAccountModal={() => setIsDeleteAccountModalOpen(true)}
         onLogout={handleLogout}
         isLoggingOut={isLoggingOut}
       />
 
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
-        {/* System Full Limit Banner */}
-        {isSystemFull && (
+        {/* Classroom Info Header */}
+        <section className="mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 font-mono text-xs font-bold tracking-wide text-indigo-700">
+                  <GraduationCap className="h-3.5 w-3.5" />
+                  Mã lớp: {classroom.code}
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCopyCode}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-indigo-700"
+                >
+                  {copiedCode ? (
+                    <>
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      <span>Đã sao chép</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-3.5 w-3.5" />
+                      <span>Sao chép mã</span>
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <h2 className="mt-2.5 text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                {classroom.name}
+              </h2>
+              {classroom.description && (
+                <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
+                  {classroom.description}
+                </p>
+              )}
+              <p className="mt-2 text-xs text-slate-500">
+                Người tạo lớp:{" "}
+                <strong className="text-slate-700">
+                  {classroom.creatorMssv} - {classroom.creatorName}
+                </strong>
+              </p>
+            </div>
+
+            <Link
+              href="/"
+              className="inline-flex shrink-0 items-center gap-1.5 self-start rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 sm:text-sm"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              Đổi lớp khác
+            </Link>
+          </div>
+        </section>
+
+        {/* Class Full Limit Banner */}
+        {isClassFull && (
           <div className="mb-6 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 px-5 py-4 text-rose-900 shadow-sm">
             <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-600" />
             <div>
               <p className="text-sm font-bold">
-                Hệ thống đã đạt giới hạn tối đa {MAX_TOPICS}/{MAX_TOPICS} đề tài
+                Lớp đã đạt giới hạn tối đa {classroom.maxTopics}/
+                {classroom.maxTopics} đề tài
               </p>
               <p className="mt-0.5 text-xs text-rose-700 sm:text-sm">
-                Chức năng tạo đề tài mới đã tạm khóa. Sinh viên chưa có nhóm vui
-                lòng chọn tham gia vào các đề tài còn chỗ bên dưới.
+                Chức năng tạo đề tài mới trong lớp này đã tạm khóa. Sinh viên
+                chưa có nhóm vui lòng chọn tham gia các đề tài còn chỗ bên dưới.
               </p>
             </div>
           </div>
@@ -313,20 +399,20 @@ export function TopicsDashboard({
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Tổng đề tài
+                Đề tài trong lớp
               </p>
               <FolderKanban className="h-4 w-4 text-indigo-600" />
             </div>
             <p className="mt-2 text-2xl font-bold text-slate-900">
               {topics.length}
               <span className="text-base font-medium text-slate-400">
-                /{MAX_TOPICS}
+                /{classroom.maxTopics}
               </span>
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              {isSystemFull
+              {isClassFull
                 ? "Đã đạt số lượng tối đa"
-                : `Còn có thể tạo thêm ${MAX_TOPICS - topics.length} đề tài`}
+                : `Còn tạo thêm được ${classroom.maxTopics - topics.length} đề tài`}
             </p>
           </div>
 
@@ -341,7 +427,7 @@ export function TopicsDashboard({
               {stats.totalMembers}
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Tối đa {MAX_MEMBERS_PER_TOPIC} sinh viên mỗi đề tài
+              Tối đa {classroom.maxMembersPerTopic} sinh viên mỗi đề tài
             </p>
           </div>
 
@@ -363,7 +449,7 @@ export function TopicsDashboard({
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="flex items-center justify-between">
               <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                Trạng thái của bạn
+                Trạng thái trong lớp
               </p>
               <CheckCircle2
                 className={`h-4 w-4 ${
@@ -386,7 +472,7 @@ export function TopicsDashboard({
                   {stats.myTopic.title}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  {user.createdTopicId === stats.myTopic.id
+                  {stats.myCreatedTopicIdInClass === stats.myTopic.id
                     ? "Vai trò: Nhóm trưởng (người tạo)"
                     : "Vai trò: Thành viên nhóm"}
                 </p>
@@ -397,7 +483,7 @@ export function TopicsDashboard({
                   Chưa chọn đề tài
                 </p>
                 <p className="mt-1 text-xs text-slate-500">
-                  Hãy tạo mới hoặc tham gia một đề tài còn chỗ
+                  Mỗi lớp bạn được chọn 1 đề tài duy nhất
                 </p>
               </>
             )}
@@ -464,17 +550,17 @@ export function TopicsDashboard({
             <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600">
               <FolderKanban className="h-7 w-7" />
             </div>
-            <h2 className="mt-4 text-lg font-bold text-slate-900">
+            <h3 className="mt-4 text-lg font-bold text-slate-900">
               {topics.length === 0
-                ? "Chưa có đề tài nào được tạo"
+                ? "Lớp này chưa có đề tài nào"
                 : "Không tìm thấy đề tài phù hợp"}
-            </h2>
+            </h3>
             <p className="mt-1.5 max-w-md text-sm text-slate-500">
               {topics.length === 0
-                ? "Hãy là người đầu tiên đề xuất đề tài nhóm để các bạn sinh viên khác cùng đăng ký tham gia!"
+                ? "Hãy là người đầu tiên đề xuất đề tài nhóm trong lớp để các bạn sinh viên khác cùng tham gia!"
                 : "Thử thay đổi từ khóa tìm kiếm hoặc chuyển bộ lọc sang 'Tất cả'."}
             </p>
-            {topics.length === 0 && !isSystemFull && (
+            {topics.length === 0 && !isClassFull && (
               <button
                 type="button"
                 onClick={handleOpenCreateModal}
@@ -491,6 +577,7 @@ export function TopicsDashboard({
               <TopicCard
                 key={topic.id}
                 topic={topic}
+                maxMembers={classroom.maxMembersPerTopic}
                 user={user}
                 busyTopicId={busyTopicId}
                 onJoin={handleJoinTopic}
@@ -504,12 +591,13 @@ export function TopicsDashboard({
       </main>
 
       <footer className="mt-12 border-t border-slate-200 bg-white py-5 text-center text-xs text-slate-500">
-        Hệ thống Đăng Ký Đề Tài Nhóm · Giới hạn tối đa {MAX_TOPICS} đề tài · Tối
-        đa {MAX_MEMBERS_PER_TOPIC} sinh viên/nhóm
+        Lớp {classroom.code} – {classroom.name} · Tối đa {classroom.maxTopics}{" "}
+        đề tài · Tối đa {classroom.maxMembersPerTopic} sinh viên/nhóm
       </footer>
 
       <CreateTopicModal
         isOpen={isCreateModalOpen}
+        classroom={classroom}
         totalTopics={topics.length}
         onClose={() => setIsCreateModalOpen(false)}
         onCreated={handleTopicCreated}
@@ -531,8 +619,6 @@ export function TopicsDashboard({
       <DeleteAccountModal
         isOpen={isDeleteAccountModalOpen}
         user={user}
-        createdTopic={stats.myCreatedTopic}
-        joinedTopic={stats.myTopic}
         onClose={() => setIsDeleteAccountModalOpen(false)}
         onDeleted={handleAccountDeleted}
       />

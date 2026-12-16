@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import {
   ensureDatabaseFiles,
+  readClasses,
   readTopics,
   readUsers,
   withDbLock,
@@ -9,29 +10,63 @@ import {
   writeUsers,
 } from "@/lib/db";
 import { getSessionMssv, toPublicUser } from "@/lib/auth";
-import { MAX_MEMBERS_PER_TOPIC, MAX_TOPICS, type Topic } from "@/types";
+import {
+  DEFAULT_MAX_MEMBERS_PER_TOPIC,
+  DEFAULT_MAX_TOPICS,
+  type Topic,
+} from "@/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const topics = await withDbLock(async () => {
+    const { searchParams } = new URL(request.url);
+    const classId = searchParams.get("classId")?.trim() || "";
+    const classCode = searchParams.get("classCode")?.trim() || "";
+
+    const result = await withDbLock(async () => {
       await ensureDatabaseFiles();
-      return readTopics();
+      const [classes, topics] = await Promise.all([readClasses(), readTopics()]);
+
+      if (!classId && !classCode) {
+        return {
+          classroom: null,
+          topics,
+          meta: {
+            totalTopics: topics.length,
+            maxTopics: DEFAULT_MAX_TOPICS,
+            maxMembersPerTopic: DEFAULT_MAX_MEMBERS_PER_TOPIC,
+          },
+        };
+      }
+
+      const classroom = classes.find((c) =>
+        classId
+          ? c.id === classId
+          : c.code.toUpperCase() === classCode.toUpperCase()
+      );
+      if (!classroom) {
+        return { error: "Không tìm thấy lớp học.", status: 404 as const };
+      }
+
+      const classTopics = topics.filter((t) => t.classId === classroom.id);
+      return {
+        classroom,
+        topics: classTopics,
+        meta: {
+          totalTopics: classTopics.length,
+          maxTopics: classroom.maxTopics,
+          maxMembersPerTopic: classroom.maxMembersPerTopic,
+        },
+      };
     });
 
-    return NextResponse.json(
-      {
-        topics,
-        meta: {
-          totalTopics: topics.length,
-          maxTopics: MAX_TOPICS,
-          maxMembersPerTopic: MAX_MEMBERS_PER_TOPIC,
-        },
-      },
-      { status: 200 }
-    );
+    if ("error" in result) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
+    return NextResponse.json(result, { status: 200 });
   } catch (error) {
     console.error("GET /api/topics error:", error);
     return NextResponse.json(
@@ -59,8 +94,16 @@ export async function POST(request: Request) {
       );
     }
 
+    const classId = String(body.classId ?? "").trim();
     const title = String(body.title ?? "").trim();
     const description = String(body.description ?? "").trim();
+
+    if (!classId) {
+      return NextResponse.json(
+        { error: "Thiếu thông tin lớp học để tạo đề tài." },
+        { status: 400 }
+      );
+    }
 
     if (title.length < 3 || title.length > 150) {
       return NextResponse.json(
@@ -77,7 +120,11 @@ export async function POST(request: Request) {
     }
 
     const result = await withDbLock(async () => {
-      const [users, topics] = await Promise.all([readUsers(), readTopics()]);
+      const [users, classes, topics] = await Promise.all([
+        readUsers(),
+        readClasses(),
+        readTopics(),
+      ]);
 
       const userIndex = users.findIndex((u) => u.mssv === mssv);
       if (userIndex === -1) {
@@ -87,45 +134,54 @@ export async function POST(request: Request) {
         };
       }
 
+      const classroom = classes.find((c) => c.id === classId);
+      if (!classroom) {
+        return { error: "Không tìm thấy lớp học.", status: 404 as const };
+      }
+
       const user = users[userIndex];
 
-      // Ràng buộc 1: Mỗi sinh viên chỉ được tạo tối đa 1 đề tài
-      if (user.createdTopicId !== null) {
-        return {
-          error: "Bạn đã tạo 1 đề tài rồi. Mỗi sinh viên chỉ được tạo tối đa 1 đề tài.",
-          status: 400 as const,
-        };
-      }
-
-      // Đảm bảo một sinh viên chỉ thuộc 1 đề tài tại một thời điểm
-      if (user.joinedTopicId !== null) {
+      // Ràng buộc 1: Mỗi tài khoản chỉ tạo tối đa 1 đề tài trong 1 lớp
+      if (user.createdTopicsByClass[classId]) {
         return {
           error:
-            "Bạn đang tham gia một đề tài khác. Hãy rời đề tài hiện tại trước khi tạo đề tài mới.",
+            "Bạn đã tạo 1 đề tài trong lớp này rồi. Mỗi sinh viên chỉ được tạo tối đa 1 đề tài mỗi lớp.",
           status: 400 as const,
         };
       }
 
-      // Ràng buộc 2: Tổng số đề tài toàn hệ thống tối đa 16
-      if (topics.length >= MAX_TOPICS) {
+      // Ràng buộc 2: Mỗi tài khoản chỉ đăng ký/tham gia 1 đề tài trong 1 lớp
+      if (user.joinedTopicsByClass[classId]) {
         return {
-          error: `Hệ thống đã đủ ${MAX_TOPICS} đề tài. Không thể tạo thêm đề tài mới.`,
+          error:
+            "Bạn đang tham gia một đề tài khác trong lớp này. Hãy rời đề tài hiện tại trước khi tạo đề tài mới.",
           status: 400 as const,
         };
       }
 
-      const duplicateTitle = topics.some(
+      const classTopics = topics.filter((t) => t.classId === classId);
+
+      // Ràng buộc 3: Tổng số đề tài trong lớp không vượt quá giới hạn (mặc định 16)
+      if (classTopics.length >= classroom.maxTopics) {
+        return {
+          error: `Lớp học đã đủ ${classroom.maxTopics} đề tài. Không thể tạo thêm đề tài mới.`,
+          status: 400 as const,
+        };
+      }
+
+      const duplicateTitle = classTopics.some(
         (t) => t.title.trim().toLowerCase() === title.toLowerCase()
       );
       if (duplicateTitle) {
         return {
-          error: "Tên đề tài này đã tồn tại. Vui lòng chọn tên khác.",
+          error: "Tên đề tài này đã tồn tại trong lớp. Vui lòng chọn tên khác.",
           status: 409 as const,
         };
       }
 
       const newTopic: Topic = {
         id: crypto.randomUUID(),
+        classId: classroom.id,
         title,
         description,
         creatorMssv: user.mssv,
@@ -136,8 +192,14 @@ export async function POST(request: Request) {
 
       const updatedUser = {
         ...user,
-        createdTopicId: newTopic.id,
-        joinedTopicId: newTopic.id,
+        createdTopicsByClass: {
+          ...user.createdTopicsByClass,
+          [classroom.id]: newTopic.id,
+        },
+        joinedTopicsByClass: {
+          ...user.joinedTopicsByClass,
+          [classroom.id]: newTopic.id,
+        },
       };
 
       const nextTopics = [newTopic, ...topics];

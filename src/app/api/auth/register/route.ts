@@ -63,8 +63,8 @@ export async function POST(request: Request) {
         mssv,
         name,
         password: hashPassword(password),
-        createdTopicId: null,
-        joinedTopicId: null,
+        createdTopicsByClass: {},
+        joinedTopicsByClass: {},
       };
 
       users.push(newUser);
