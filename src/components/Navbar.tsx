@@ -9,6 +9,7 @@ import {
   Plus,
   UserCheck,
   UserPlus,
+  UserX,
 } from "lucide-react";
 import { MAX_TOPICS, type PublicUser } from "@/types";
 
@@ -16,6 +17,7 @@ interface NavbarProps {
   user: PublicUser | null;
   totalTopics: number;
   onOpenCreateModal: () => void;
+  onOpenDeleteAccountModal: () => void;
   onLogout: () => void;
   isLoggingOut: boolean;
 }
@@ -24,6 +26,7 @@ export function Navbar({
   user,
   totalTopics,
   onOpenCreateModal,
+  onOpenDeleteAccountModal,
   onLogout,
   isLoggingOut,
 }: NavbarProps) {
@@ -133,11 +136,22 @@ export function Navbar({
                 type="button"
                 onClick={onLogout}
                 disabled={isLoggingOut}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-50 disabled:opacity-50"
                 title="Đăng xuất"
               >
                 <LogOut className="h-4 w-4" />
                 <span className="hidden sm:inline">Đăng xuất</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenDeleteAccountModal}
+                disabled={isLoggingOut}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 px-3 py-2 text-sm font-medium text-rose-700 transition hover:border-rose-300 hover:bg-rose-100 disabled:opacity-50"
+                title="Xóa tài khoản"
+              >
+                <UserX className="h-4 w-4" />
+                <span className="hidden md:inline">Xóa tài khoản</span>
               </button>
             </div>
           ) : (

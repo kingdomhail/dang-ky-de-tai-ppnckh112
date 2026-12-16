@@ -21,6 +21,8 @@ import {
 import { Navbar } from "@/components/Navbar";
 import { TopicCard } from "@/components/TopicCard";
 import { CreateTopicModal } from "@/components/CreateTopicModal";
+import { DeleteTopicModal } from "@/components/DeleteTopicModal";
+import { DeleteAccountModal } from "@/components/DeleteAccountModal";
 import { useToast } from "@/components/ToastProvider";
 
 interface TopicsDashboardProps {
@@ -42,6 +44,9 @@ export function TopicsDashboard({
   const [searchQuery, setSearchQuery] = useState("");
   const [filterMode, setFilterMode] = useState<FilterMode>("all");
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [topicToDelete, setTopicToDelete] = useState<Topic | null>(null);
+  const [isDeleteAccountModalOpen, setIsDeleteAccountModalOpen] =
+    useState(false);
   const [busyTopicId, setBusyTopicId] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -56,8 +61,11 @@ export function TopicsDashboard({
     const myTopic = user?.joinedTopicId
       ? topics.find((t) => t.id === user.joinedTopicId) ?? null
       : null;
+    const myCreatedTopic = user?.createdTopicId
+      ? topics.find((t) => t.id === user.createdTopicId) ?? null
+      : null;
 
-    return { totalMembers, openTopics, myTopic };
+    return { totalMembers, openTopics, myTopic, myCreatedTopic };
   }, [topics, user]);
 
   const filteredTopics = useMemo(() => {
@@ -204,6 +212,51 @@ export function TopicsDashboard({
     }
   };
 
+  const handleConfirmDeleteTopic = async (topic: Topic) => {
+    setBusyTopicId(topic.id);
+    try {
+      const res = await fetch(`/api/topics/${topic.id}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+
+      if (!res.ok) {
+        showToast(data.error || "Không thể xóa đề tài.", "error");
+        await refreshData(true);
+        return;
+      }
+
+      setTopics((prev) => prev.filter((t) => t.id !== topic.id));
+      if (data.user) {
+        setUser(data.user);
+      }
+      setTopicToDelete(null);
+      showToast(data.message || "Đã xóa đề tài thành công.", "success");
+    } catch {
+      showToast("Lỗi kết nối máy chủ. Vui lòng thử lại.", "error");
+    } finally {
+      setBusyTopicId(null);
+    }
+  };
+
+  const handleAccountDeleted = (
+    deletedMssv: string,
+    deletedTopicIds: string[]
+  ) => {
+    const deletedSet = new Set(deletedTopicIds);
+    setUser(null);
+    setTopics((prev) =>
+      prev
+        .filter((t) => !deletedSet.has(t.id) && t.creatorMssv !== deletedMssv)
+        .map((t) => ({
+          ...t,
+          members: t.members.filter((m) => m.mssv !== deletedMssv),
+        }))
+    );
+    if (filterMode === "mine") setFilterMode("all");
+    router.refresh();
+  };
+
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
@@ -225,6 +278,7 @@ export function TopicsDashboard({
         user={user}
         totalTopics={topics.length}
         onOpenCreateModal={handleOpenCreateModal}
+        onOpenDeleteAccountModal={() => setIsDeleteAccountModalOpen(true)}
         onLogout={handleLogout}
         isLoggingOut={isLoggingOut}
       />
@@ -433,6 +487,7 @@ export function TopicsDashboard({
                 busyTopicId={busyTopicId}
                 onJoin={handleJoinTopic}
                 onLeave={handleLeaveTopic}
+                onRequestDelete={(t) => setTopicToDelete(t)}
               />
             ))}
           </section>
@@ -449,6 +504,22 @@ export function TopicsDashboard({
         totalTopics={topics.length}
         onClose={() => setIsCreateModalOpen(false)}
         onCreated={handleTopicCreated}
+      />
+
+      <DeleteTopicModal
+        topic={topicToDelete}
+        isDeleting={Boolean(topicToDelete && busyTopicId === topicToDelete.id)}
+        onClose={() => setTopicToDelete(null)}
+        onConfirm={handleConfirmDeleteTopic}
+      />
+
+      <DeleteAccountModal
+        isOpen={isDeleteAccountModalOpen}
+        user={user}
+        createdTopic={stats.myCreatedTopic}
+        joinedTopic={stats.myTopic}
+        onClose={() => setIsDeleteAccountModalOpen(false)}
+        onDeleted={handleAccountDeleted}
       />
     </div>
   );

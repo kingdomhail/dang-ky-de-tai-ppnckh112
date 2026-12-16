@@ -12,6 +12,7 @@ import {
   Lock,
   LogIn,
   LogOut,
+  Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
@@ -23,6 +24,7 @@ interface TopicCardProps {
   busyTopicId: string | null;
   onJoin: (topicId: string) => void;
   onLeave: (topicId: string) => void;
+  onRequestDelete: (topic: Topic) => void;
 }
 
 export function TopicCard({
@@ -31,6 +33,7 @@ export function TopicCard({
   busyTopicId,
   onJoin,
   onLeave,
+  onRequestDelete,
 }: TopicCardProps) {
   const [showMembers, setShowMembers] = useState(false);
 
@@ -245,14 +248,26 @@ export function TopicCard({
             </Link>
           )
         ) : isCreator ? (
-          <button
-            type="button"
-            disabled
-            className="flex w-full cursor-default items-center justify-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50/70 px-4 py-2.5 text-sm font-semibold text-indigo-700"
-          >
-            <Crown className="h-4 w-4" />
-            Bạn là nhóm trưởng đề tài này
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2.5 text-xs font-semibold text-indigo-700 sm:text-sm">
+              <Crown className="h-4 w-4 shrink-0" />
+              <span className="truncate">Bạn là nhóm trưởng</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => onRequestDelete(topic)}
+              disabled={Boolean(busyTopicId)}
+              title="Xóa đề tài này"
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-60 sm:text-sm"
+            >
+              {isBusy ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
+              <span>Xóa</span>
+            </button>
+          </div>
         ) : isMember ? (
           <button
             type="button"
